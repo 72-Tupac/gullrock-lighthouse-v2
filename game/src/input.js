@@ -1,62 +1,68 @@
-// Pointer and keyboard input. Clicks are queued with their logical coordinates and taken
-// once by the loop, so a click between two frames is never lost. Hover is tracked live:
-// the pointer shows what is clickable, and the world knows which hotspot is under it.
-import { FIELD } from './config.js';
+// The Last Light of Gullrock — mouse input: hotspot hit-testing, inventory
+// selection, and the cursor that says what will answer back.
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_ESCAPE = 2;
+import { HOTSPOTS } from './config.js';
+import { clickHotspot } from './world.js';
 
-const CONFIRM = new Set(['Space', 'Enter']);
-const ESCAPE = new Set(['Escape']);
+/** The inventory strip's item boxes, laid out as render.js draws them. */
+const STRIP_Y = 646;
+const STRIP_FIRST_X = 420;
+const STRIP_STEP_X = 90;
+const STRIP_BOX = 60;
 
-export function createInput(canvas, world) {
-  let clicks = [];
-  let actions = 0;
+/** Which hotspot (or inventory item) sits under canvas point (x, y), if any. */
+export function hitTest(world, x, y) {
+  // Inventory first: the strip is drawn over the bottom of the room.
+  if (y >= STRIP_Y && y <= STRIP_Y + STRIP_BOX) {
+    for (let i = 0; i < world.inventory.length; i += 1) {
+      const cx = STRIP_FIRST_X + i * STRIP_STEP_X;
+      if (x >= cx - 30 && x <= cx + 30) return `inventory:${world.inventory[i].id}`;
+    }
+  }
+  // Then the room's hotspots, frontmost first.
+  const order = ['bram', 'mara', 'lever', 'workbench', 'lamp', 'lens', 'mechanism'];
+  for (const id of order) {
+    const h = HOTSPOTS[id];
+    if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return id;
+  }
+  return null;
+}
 
-  /** Window pixels to logical playfield coordinates, undoing the renderer's fit. */
-  function toLogical(event) {
+/**
+ * Wire the canvas to the world. `onSound` is called with 'click', 'use' or
+ * 'win' so audio.js can answer at once.
+ */
+export function bindInput(canvas, world, onSound) {
+  function toCanvas(event) {
     const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / FIELD.width, rect.height / FIELD.height);
-    const ox = (rect.width - FIELD.width * scale) / 2;
-    const oy = (rect.height - FIELD.height * scale) / 2;
-    return { x: (event.clientX - rect.left - ox) / scale, y: (event.clientY - rect.top - oy) / scale };
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((event.clientY - rect.top) / rect.height) * canvas.height,
+    };
   }
 
-  canvas.addEventListener('pointermove', (event) => {
-    const { x, y } = toLogical(event);
-    let hover = null;
-    if (y < FIELD.inventoryY) hover = world.hotspotAt(x, y);
-    else if (world.itemAt(x, y)) hover = 'item';
-    world.state.hover = hover;
-    canvas.style.cursor = hover ? 'pointer' : 'default';
+  canvas.addEventListener('click', (event) => {
+    const point = toCanvas(event);
+    const hit = hitTest(world, point.x, point.y);
+    if (!hit) return;
+    const result = clickHotspot(world, hit);
+    if (onSound) onSound(result === 'lit' ? 'win' : result === 'used' ? 'use' : 'click');
   });
 
-  canvas.addEventListener('pointerdown', (event) => {
-    clicks.push(toLogical(event));
+  canvas.addEventListener('mousemove', (event) => {
+    const point = toCanvas(event);
+    const hit = hitTest(world, point.x, point.y);
+    canvas.style.cursor = hit ? 'pointer' : 'default';
+    // A tooltip on the canvas title, so the hovered thing names itself.
+    canvas.title = hit ? hotspotLabel(world, hit) : '';
   });
+}
 
-  window.addEventListener('keydown', (event) => {
-    if (CONFIRM.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_CONFIRM;
-      event.preventDefault();
-    } else if (ESCAPE.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_ESCAPE;
-      event.preventDefault();
-    }
-  });
-
-  return {
-    /** The clicks since the last call, in logical coordinates. */
-    takeClicks() {
-      const taken = clicks;
-      clicks = [];
-      return taken;
-    },
-    /** The one-shot key presses since the last call, as ACTION_* flags. */
-    takeActions() {
-      const taken = actions;
-      actions = 0;
-      return taken;
-    },
-  };
+/** A human label for a hit-test result, for the hover tooltip. */
+function hotspotLabel(world, hit) {
+  if (hit.startsWith('inventory:')) {
+    const item = world.inventory.find((i) => i.id === hit.slice('inventory:'.length));
+    return item ? `${item.name} — ${item.hint}` : '';
+  }
+  return HOTSPOTS[hit] ? HOTSPOTS[hit].label : '';
 }

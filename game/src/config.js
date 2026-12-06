@@ -1,133 +1,120 @@
-// Every tuning number, colour and piece of text in one place. The playfield is a fixed
-// 1280x720 logical area; the renderer scales it to the window, so no rule below depends on
-// the screen size. The game is "The Last Light of Gullrock": Mara, keeper of the Gullrock
-// lighthouse, must light the great lamp before the storm reaches the ships.
+// The Last Light of Gullrock — constants: canvas, hotspots, puzzle order, dialogue.
+// Every hotspot is a rectangle on the 1280x720 canvas; the game logic in world.js
+// reads these shapes, and render.js draws the markers over them.
 
-export const FIELD = { width: 1280, height: 720, floorY: 500, inventoryY: 640 };
+export const CANVAS_WIDTH = 1280;
+export const CANVAS_HEIGHT = 720;
 
-/** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
-export const STEP = 1 / 60;
+export const GAME_TITLE = 'The Last Light of Gullrock';
 
-/** How fast Mara walks across the lantern room, in logical pixels per second. */
-export const WALK_SPEED = 300;
+// Puzzle stages, in the order the story demands them.
+export const STAGE_WIND = 0;
+export const STAGE_FUEL = 1;
+export const STAGE_MEND = 2;
+export const STAGE_LEVER = 3;
+export const STAGE_LIT = 4;
 
-/** Where Mara stands when the game begins, and how wide she is (for hit-testing the floor). */
-export const MARA = { startX: 450, width: 54, height: 118 };
+export const STAGE_NAMES = ['wind the mechanism', 'fuel the lamp', 'mend the lens', 'pull the lever'];
 
-export const PALETTE = {
-  wall: '#4a3220',
-  wallDark: '#3a2718',
-  wallLight: '#5d4128',
-  floor: '#6b4a2c',
-  floorDark: '#54371f',
-  sky: '#16283e',
-  skyLight: '#274a6b',
-  sea: '#1d4a5e',
-  moon: '#f5e9c8',
-  brass: '#c9973f',
-  brassDark: '#8a6420',
-  brassLight: '#f2c94c',
-  glass: '#bfe3ea',
-  glassDark: '#7fb3c4',
-  lensGlow: '#ffd97a',
-  beam: 'rgba(255, 214, 120, 0.28)',
-  maraCoat: '#c0392b',
-  maraScarf: '#f2c94c',
-  bramCoat: '#2e4a6b',
-  bramBeard: '#e8e2d4',
-  parchment: '#f5e9c8',
-  parchmentDark: '#e0cfa0',
-  ink: '#2b2018',
-  panel: '#2a1f14',
-  panelEdge: '#6b4a2c',
-  text: '#f5e9c8',
-  muted: '#c9b18a',
-  hotspot: '#ffd97a',
-  danger: '#e5534b',
-};
-
-/** The inventory strip: how many slots it shows and how big each one is. */
-export const INVENTORY = { slots: 6, slot: 64, gap: 12 };
-
-/** Every item the game can hold, in the order its icon is drawn. */
-export const ITEMS = {
-  matches: { name: 'Matches', blurb: 'A box of matches, half full.' },
-  oilcan: { name: 'Oil can', blurb: 'A brass oil can. Empty.' },
-  oilcanFull: { name: 'Oil can', blurb: 'A brass oil can, full of lamp oil.' },
-  key: { name: 'Winding key', blurb: 'A brass winding key, heavy and warm.' },
-  candle: { name: 'Candle', blurb: 'A stub of a beeswax candle.' },
-  litCandle: { name: 'Lit candle', blurb: 'A lit beeswax candle, its flame steady.' },
-};
-
-/**
- * The clickable places in the lantern room. Each one names the rect the pointer tests,
- * the label shown on hover, and the floor x Mara walks to before she acts on it.
- */
+// Hotspots: what the player can click. x, y, w, h in canvas pixels.
 export const HOTSPOTS = {
-  lens: { x: 590, y: 80, w: 240, h: 400, walkX: 700, label: 'The great lens' },
-  mechanism: { x: 640, y: 470, w: 160, h: 75, walkX: 700, label: 'The winding mechanism' },
-  toolbox: { x: 300, y: 555, w: 110, h: 70, walkX: 360, label: 'The toolbox' },
-  barrel: { x: 950, y: 430, w: 130, h: 170, walkX: 1010, label: 'The oil barrel' },
-  workbench: { x: 60, y: 380, w: 230, h: 160, walkX: 200, label: 'The workbench' },
-  bram: { x: 1080, y: 380, w: 110, h: 180, walkX: 1050, label: 'Old Bram' },
-  lever: { x: 855, y: 175, w: 55, h: 100, walkX: 860, label: 'The lamp lever' },
-  door: { x: 1150, y: 150, w: 110, h: 390, walkX: 1150, label: 'The gallery door' },
+  mechanism: { x: 560, y: 415, w: 160, h: 120, label: 'Brass mechanism' },
+  lamp: { x: 590, y: 340, w: 100, h: 70, label: 'Oil lamp' },
+  lens: { x: 480, y: 110, w: 320, h: 260, label: 'Cracked lens' },
+  lever: { x: 1080, y: 430, w: 90, h: 150, label: 'Great lever' },
+  bram: { x: 150, y: 330, w: 110, h: 260, label: 'Old Bram' },
+  workbench: { x: 880, y: 480, w: 220, h: 120, label: 'Workbench' },
+  mara: { x: 300, y: 380, w: 90, h: 210, label: 'Mara' },
 };
 
-/** What Bram says. He remembers what Mara has done, so his lines change as the lamp is fixed. */
-export const BRAM_LINES = {
-  intro: [
-    "Storm's coming in off the sea, Mara. The lamp's dark, and the ships are out there.",
-    'Wind her, fuel her, and mend that cracked lens — in that order, if you can. Start with my old toolbox.',
+// Inventory items, in the order they appear on the strip.
+export const ITEMS = {
+  key: { id: 'key', name: 'Brass key', hint: 'A heavy brass key, warm from Mara’s pocket.' },
+  oil: { id: 'oil', name: 'Oil can', hint: 'A dented can of lamp oil, sloshing half full.' },
+  candle: { id: 'candle', name: 'Candle', hint: 'A stub of candle, unlit. It needs a flame.' },
+  litCandle: { id: 'litCandle', name: 'Lit candle', hint: 'A candle burning steady — hot enough to seal wax.' },
+};
+
+// What each hotspot says when clicked with no item selected, per stage.
+export const EXAMINE = {
+  mechanism: [
+    'The brass mechanism stands still. Its gears need winding before anything else will move.',
+    'The mechanism ticks along nicely now, wound and ready.',
+    'The mechanism ticks along nicely now, wound and ready.',
+    'The mechanism ticks along nicely now, wound and ready.',
+    'The mechanism hums beneath the light it helped wake.',
   ],
-  afterKey: [
-    'There she hums! The gears remember your grandfather’s hands.',
-    'Now she needs oil. The barrel by the door is full — take the can to it.',
+  lamp: [
+    'The lamp is dark and dry. It cannot burn until the mechanism is wound.',
+    'The lamp is dry as bone. It needs oil before it can burn.',
+    'The lamp is full of oil now, waiting for a whole lens to hold its flame.',
+    'The lamp is ready. Pull the lever and let it burn.',
+    'The lamp burns bright — the light is lit!',
   ],
-  afterOil: [
-    'Oil in her belly. Good. But that crack in the lens will scatter the light.',
-    'Beeswax and a warm flame, girl — my grandmother mended glass that way. There’s a candle on the bench.',
+  lens: [
+    'A great crack runs through the lens. No light could pass through it whole — yet.',
+    'The lens is still cracked. Oil will not mend glass.',
+    'The crack gapes open. Wax and a steady flame could seal it — if you had one lit.',
+    'The lens is whole again, its seam shining gold. Pull the lever!',
+    'The lens throws the beam far out to sea, clear and true.',
   ],
-  afterMend: [
-    'The crack’s sealed tight as a drum. Pull the lever, Mara. Light her up.',
+  lever: [
+    'The great lever will not budge. The lamp is not ready for it.',
+    'The great lever will not budge. The lamp is not ready for it.',
+    'The great lever will not budge. The lamp is not ready for it.',
+    'The lever waits, heavy and patient. One pull, and the light wakes.',
+    'The lever rests where Mara pulled it. The light is lit.',
   ],
-  win: [
-    'Look at her go! The ships will see Gullrock tonight. Your grandfather would be proud.',
+  workbench: [
+    'The workbench holds tools, rags, and a stub of candle. The candle is unlit.',
+    'The workbench holds tools, rags, and a stub of candle. The candle is unlit.',
+    'The workbench holds tools, rags, and a stub of candle. The candle is unlit.',
+    'The workbench holds tools, rags, and a stub of candle. The candle is unlit.',
+    'The workbench can wait. The light is lit.',
   ],
-  idle: [
-    'The sea doesn’t wait, Mara. Wind her, fuel her, mend her — then light her.',
+  bram: [
+    'Old Bram leans by the door, arms folded, watching the storm roll in.',
+    'Old Bram leans by the door, arms folded, watching the storm roll in.',
+    'Old Bram leans by the door, arms folded, watching the storm roll in.',
+    'Old Bram leans by the door, arms folded, watching the storm roll in.',
+    'Old Bram stands tall in the doorway, lit gold by the beam.',
+  ],
+  mara: [
+    'Mara, keeper of Gullrock Light, wipes her hands and looks to the lamp.',
+    'Mara, keeper of Gullrock Light, wipes her hands and looks to the lamp.',
+    'Mara, keeper of Gullrock Light, wipes her hands and looks to the lamp.',
+    'Mara, keeper of Gullrock Light, wipes her hands and looks to the lamp.',
+    'Mara stands in the beam’s glow, smiling at last.',
   ],
 };
 
-/** Narration lines Mara thinks or says when something happens. */
-export const NARRATION = {
-  title: 'Gullrock Lighthouse — the last night of the storm season.',
-  takeKey: 'Mara takes the brass winding key. It is heavy, and warm from the toolbox.',
-  wound: 'The key turns. Deep inside the lamp, the gears catch and begin to hum.',
-  needKey: 'The mechanism is still. It needs the winding key first.',
-  fillCan: 'Mara fills the oil can from the barrel. It sloshes, full and heavy.',
-  needCan: 'The barrel is full of lamp oil — but Mara needs the empty oil can to carry it.',
-  fueled: 'Mara pours the oil into the lamp. The wick drinks it up.',
-  takeCandle: 'Mara takes the beeswax candle from the workbench.',
-  litCandle: 'The match flares. The candle burns steady and warm.',
-  needCandle: 'The lens is cracked. Bram said beeswax and a warm flame would mend it.',
-  mended: 'Mara holds the flame to the crack. The wax melts in, and the glass is whole again.',
-  leverLocked: 'The lever will not move. The lamp still needs something — wind, oil, or a mended lens.',
-  leverReady: 'Mara pulls the lever. The great lens wakes.',
-  winTitle: 'The light is lit.',
-  winBody: 'The beam sweeps out over the black sea, and the ships turn toward home. Gullrock shines again.',
-  wrongUse: 'That does not work here.',
-  examineLens: 'The great lens — a wall of glass and brass. A crack runs through it like lightning.',
-  examineLensMended: 'The great lens, whole again. The glass is clear as still water.',
-  examineDoor: 'The gallery door, shut against the wind. The storm rattles it in its frame.',
-  examineBarrel: 'A barrel of lamp oil, full to the brim.',
-  examineBench: 'The workbench: tools, rags, and a stub of a beeswax candle.',
-  examineToolbox: 'Bram’s old toolbox. The lid is shut.',
-  examineToolboxOpen: 'The toolbox stands open. The winding key is gone — Mara has it now.',
-  examineMechanism: 'The winding mechanism: brass gears and a keyhole, still as a held breath.',
-  examineMechanismWound: 'The mechanism hums softly, wound and ready.',
-  examineLever: 'The lamp lever, brass and worn smooth by a hundred years of keepers.',
+// Hints for a wrong item or a wrong order.
+export const HINTS = {
+  wrongOrder: 'Not yet — the lamp must be readied in order: wind, then oil, then mend.',
+  wrongItemMechanism: 'That will not wind the mechanism. The brass key is made for this.',
+  wrongItemLamp: 'That will not fuel the lamp. The oil can is what it drinks.',
+  wrongItemLens: 'That will not mend the lens. A lit candle, and wax, could seal the crack.',
+  wrongItemLever: 'The lever needs no tool — only a lamp that is ready.',
+  needFlame: 'The candle is unlit. Light it at the workbench candle first.',
 };
 
-export const FONT = 'Georgia, "Times New Roman", serif';
-export const FONT_UI = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+// Old Bram remembers what has been done: his lines follow the stage.
+export const BRAM_LINES = [
+  '“The storm is coming, Mara. You’ll never get that light lit in time.”',
+  '“Well — the old gears are ticking again. Maybe there’s hope yet.”',
+  '“Hear that? The lamp sounds healthier already. Keep at it, girl.”',
+  '“The lens holds! The crack is sealed! Pull the lever, Mara — pull it!”',
+  '“Ha! There she shines! Gullrock Light lives again!”',
+];
+
+// Mara's own spoken line, shown when the player does something right.
+export const MARA_LINES = {
+  wind: '“There — the gears catch. The mechanism winds, slow and sure.”',
+  fuel: '“Oil in the lamp. She’ll burn now, if the lens will hold her.”',
+  lightCandle: '“A flame, at last. Steady now — this will seal the lens.”',
+  mend: '“Wax in the crack… there. The lens is whole. Gold as sunrise.”',
+  lever: '“Now — light! THE LIGHT IS LIT!”',
+  start: '“The storm is coming, and the lamp is dark. Wind the mechanism, Mara. Begin.”',
+};
+
+export const WIN_LINE = 'The light is lit. Gullrock Light sweeps out to sea, and the ships will find their way home.';

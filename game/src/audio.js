@@ -1,62 +1,52 @@
-// Synthesised sound: no audio files, just the Web Audio API. The context is created on the
-// first user gesture (a browser will not let a page play sound before one), so every call
-// before that is a quiet no-op.
+// The Last Light of Gullrock — tiny WebAudio sounds, made on the spot.
+// No sound files are loaded: every bleep is an oscillator, so the game
+// stays a plain folder of static files with no network request.
 
-/** Every sound the game makes, as a small list of notes: [frequency, seconds, type, gain]. */
-const SOUNDS = {
-  click: [[660, 0.06, 'triangle', 0.12]],
-  pickup: [[523, 0.09, 'sine', 0.14], [784, 0.12, 'sine', 0.12]],
-  wrong: [[196, 0.16, 'sawtooth', 0.06]],
-  success: [[523, 0.1, 'sine', 0.14], [659, 0.1, 'sine', 0.14], [784, 0.18, 'sine', 0.14]],
-  win: [[392, 0.16, 'sine', 0.14], [523, 0.16, 'sine', 0.14], [659, 0.16, 'sine', 0.14], [784, 0.4, 'sine', 0.16]],
-  step: [[220, 0.04, 'triangle', 0.05]],
-};
+let audioCtx = null;
 
-export function createAudio() {
-  let context = null;
-
-  /** Build the context on a user gesture; called from the first pointer or key press. */
-  function unlock() {
-    if (context !== null) return;
-    try {
-      const AudioContext = window.AudioContext ?? window.webkitAudioContext;
-      if (!AudioContext) return;
-      context = new AudioContext();
-    } catch {
-      context = null;
-    }
+/** Lazily create the audio context (browsers need a user gesture first). */
+function context() {
+  if (!audioCtx) {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return null;
+    audioCtx = new Ctor();
   }
+  if (audioCtx.state === 'suspended') void audioCtx.resume();
+  return audioCtx;
+}
 
-  /** Play one note: an oscillator that starts, holds, then fades out. */
-  function note(frequency, seconds, type, gain) {
-    if (context === null) return;
-    try {
-      const oscillator = context.createOscillator();
-      const envelope = context.createGain();
-      oscillator.type = type;
-      oscillator.frequency.value = frequency;
-      envelope.gain.setValueAtTime(gain, context.currentTime);
-      envelope.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + seconds);
-      oscillator.connect(envelope);
-      envelope.connect(context.destination);
-      oscillator.start();
-      oscillator.stop(context.currentTime + seconds + 0.02);
-    } catch {
-      // Sound is garnish: a failed note never stops the game.
+/** One short tone: frequency, seconds, shape and volume. */
+function tone(freq, seconds, type, volume, when = 0) {
+  const ctx = context();
+  if (!ctx) return;
+  const start = ctx.currentTime + when;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, start);
+  gain.gain.setValueAtTime(0, start);
+  gain.gain.linearRampToValueAtTime(volume, start + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + seconds);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(start);
+  osc.stop(start + seconds + 0.05);
+}
+
+/** Play the named sound: 'click' (a tap), 'use' (a success chime), 'win' (a chord). */
+export function playSound(name) {
+  try {
+    if (name === 'click') tone(660, 0.07, 'sine', 0.08);
+    else if (name === 'use') {
+      tone(523, 0.12, 'sine', 0.1);
+      tone(784, 0.18, 'sine', 0.1, 0.09);
+    } else if (name === 'win') {
+      tone(523, 0.5, 'triangle', 0.12);
+      tone(659, 0.5, 'triangle', 0.12, 0.12);
+      tone(784, 0.7, 'triangle', 0.12, 0.24);
+      tone(1047, 0.9, 'sine', 0.1, 0.36);
     }
+  } catch {
+    // Sound is garnish: a browser without audio never breaks the game.
   }
-
-  return {
-    unlock,
-    /** Play a named sound; unknown names are ignored. */
-    play(name) {
-      const notes = SOUNDS[name];
-      if (!notes) return;
-      let delay = 0;
-      for (const [frequency, seconds, type, gain] of notes) {
-        window.setTimeout(() => note(frequency, seconds, type, gain), delay * 1000);
-        delay += seconds * 0.8;
-      }
-    },
-  };
 }

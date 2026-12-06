@@ -1,90 +1,64 @@
-// The screenshot scenes behind ?shot=start|play|dialogue|end. Each one plays the real
-// rules forward from a fresh world — the same clicks a player would make, walked by Mara
-// herself — so the frame is what a short game really looks like, and the same seed always
+// The Last Light of Gullrock — screenshot scenes behind ?shot=start|play|
+// dialogue|end (plus &seed=). Each scene plays the real rules forward from
+// a fresh world by calling the same clickHotspot the player uses, so every
+// frame is what a short game really looks like, and the same seed always
 // gives the same frame.
-//
-//   start    the room as Mara finds it: Bram's first lines, matches and oil can in her pocket
-//   play     the gears wound and the lamp fuelled, Bram on about the cracked lens
-//   dialogue the candle lit, the lens mended, Bram telling her to pull the lever
-//   end      the lamp lit and the beam sweeping out to sea
-import { HOTSPOTS, STEP } from './config.js';
 
-/** Steps of world time to run while Mara is still walking to an action. */
-const SETTLE_STEPS = 60 * 8;
+import { createWorld, clickHotspot, selectItem } from './world.js';
+import { BRAM_LINES, MARA_LINES } from './config.js';
 
-/** Dismiss every open dialogue line, the way a player's clicks would. */
-function clearDialogue(world) {
-  while (world.advanceDialogue()) {
-    // Each advance drops one line.
-  }
+/** Use an inventory item on a hotspot, the way a player would. The selection
+ * is set directly (not toggled): the candle is already selected after it is
+ * lit, and toggling would put it away again. */
+function use(world, itemId, hotspotId) {
+  world.selected = itemId;
+  clickHotspot(world, hotspotId);
 }
 
 /**
- * Run the world forward until Mara has stopped walking and no action is pending
- * (or the cap is hit), then run a few more steps so the paint settles.
- */
-function settle(world, extraSeconds = 0.5) {
-  for (let index = 0; index < SETTLE_STEPS; index += 1) {
-    world.step(STEP);
-    if (!world.state.mara.walking && !world.state.pendingAction) break;
-  }
-  for (let index = 0; index < Math.round(extraSeconds / STEP); index += 1) world.step(STEP);
-}
-
-/** Walk Mara to a hotspot and act on it there, the way a player's click would. */
-function goTo(world, hotspot, item) {
-  clearDialogue(world);
-  const spot = HOTSPOTS[hotspot];
-  const held = item ?? world.state.selected;
-  world.state.selected = null;
-  world.walkTo(spot.walkX, () => world.actOn(hotspot, held));
-  settle(world);
-}
-
-/** Use one inventory item on another, the way a player's two clicks would. */
-function useOn(world, item, target) {
-  clearDialogue(world);
-  world.useItemOn(item, target);
-  settle(world, 0.2);
-}
-
-/** The fixed click-script for a shot: the game played forward to that moment. */
-const SCRIPTS = {
-  start(world) {
-    world.beginGame();
-    settle(world, 1.2);
-  },
-  play(world) {
-    world.beginGame();
-    goTo(world, 'toolbox');
-    goTo(world, 'mechanism', 'key');
-    goTo(world, 'barrel', 'oilcan');
-    goTo(world, 'lens', 'oilcanFull');
-    goTo(world, 'workbench');
-    goTo(world, 'bram');
-    settle(world, 1.2);
-  },
-  dialogue(world) {
-    SCRIPTS.play(world);
-    useOn(world, 'matches', 'candle');
-    goTo(world, 'lens', 'litCandle');
-    goTo(world, 'bram');
-    settle(world, 1.2);
-  },
-  end(world) {
-    SCRIPTS.dialogue(world);
-    goTo(world, 'lever');
-    settle(world, 2.5);
-  },
-};
-
-/**
- * Set `world` to the named scene (start, play, dialogue or end; any other name is start)
- * and return the screen to draw over it.
+ * Set `world` to the named scene and return the dialogue line to show.
+ * Unknown names fall back to the opening scene.
  */
 export function stageShot(name, world) {
-  world.reset();
-  const script = SCRIPTS[name] ?? SCRIPTS.start;
-  script(world);
-  return { screen: world.state.screen };
+  if (name === 'play') {
+    // Mid-game: the mechanism is wound, and Mara holds the oil can over the
+    // lamp — two objects still in the strip (oil can, candle).
+    use(world, 'key', 'mechanism');
+    selectItem(world, 'oil');
+    world.lastHotspot = 'lamp';
+    world.speaker = 'Mara';
+    world.dialogue = '“The gears tick again. Now the lamp — she needs oil before she can burn.”';
+    return world;
+  }
+  if (name === 'dialogue') {
+    // Bram talking, after the mechanism has been wound: his line has changed.
+    use(world, 'key', 'mechanism');
+    clickHotspot(world, 'bram');
+    world.lastHotspot = 'bram';
+    return world;
+  }
+  if (name === 'end') {
+    // The win: all three puzzles solved, the lever pulled, the beam lit.
+    use(world, 'key', 'mechanism');
+    use(world, 'oil', 'lamp');
+    selectItem(world, 'candle');
+    clickHotspot(world, 'workbench');
+    use(world, 'litCandle', 'lens');
+    clickHotspot(world, 'lever');
+    world.lastHotspot = 'lever';
+    return world;
+  }
+  // start: the opening scene, fresh world, Mara's opening line.
+  world.lastHotspot = 'mechanism';
+  world.speaker = 'Mara';
+  world.dialogue = MARA_LINES.start;
+  return world;
 }
+
+/** Read the shot name from the page's URL (?shot=...). */
+export function shotFromUrl(search) {
+  const params = new URLSearchParams(search || '');
+  return params.get('shot') || 'start';
+}
+
+export { BRAM_LINES, createWorld };

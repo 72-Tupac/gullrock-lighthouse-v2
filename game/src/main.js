@@ -1,114 +1,52 @@
-// Boot and the one loop: clicks are taken every frame, the world advances in fixed 1/60 s
-// steps (several in a slow frame, none in a fast one), and the renderer paints what is
-// there. The game moves between three screens: title, play and win.
-//
-// ?seed=N fixes the random pattern. ?shot=start|play|dialogue|end (with &seed=N) stages
-// that scene instead of running the loop, paints it twice and sets window.__shotReady for
-// a screenshot.
-import { STEP } from './config.js';
-import { createRandom } from './random.js';
-import { createWorld } from './world.js';
-import { ACTION_CONFIRM, createInput } from './input.js';
-import { createAudio } from './audio.js';
-import { createRenderer } from './render.js';
-import { stageShot } from './shots.js';
+// The Last Light of Gullrock — game loop and wiring: canvas, world, input,
+// sound and the screenshot scenes, in one place.
 
-/** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped. */
-const MAX_FRAME = 0.25;
-
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
+import { CANVAS_HEIGHT, CANVAS_WIDTH } from './config.js';
+import { createWorld, tick } from './world.js';
+import { render } from './render.js';
+import { bindInput } from './input.js';
+import { playSound } from './audio.js';
+import { stageShot, shotFromUrl } from './shots.js';
+import { seedFromUrl } from './random.js';
 
 const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+canvas.width = CANVAS_WIDTH;
+canvas.height = CANVAS_HEIGHT;
+
+const seed = seedFromUrl(window.location.search);
+const world = createWorld(seed);
+
+// A ?shot= URL stages a screenshot scene instead of a fresh game.
+const shot = shotFromUrl(window.location.search);
+if (shot !== 'start' || new URLSearchParams(window.location.search).has('shot')) {
+  stageShot(shot, world);
+}
+
+bindInput(canvas, world, playSound);
+
+// The status line, read aloud for screen readers, mirrors the dialogue box.
 const status = document.getElementById('status');
-const world = createWorld(createRandom(seed));
-const renderer = createRenderer(canvas);
-const audio = createAudio();
-
-/** Play the named sound, when there is one to play. */
-function playSound(name) {
-  if (name) audio.play(name);
+let lastSpoken = '';
+function announce() {
+  const line = `${world.speaker}: ${world.dialogue}`;
+  if (line !== lastSpoken) {
+    lastSpoken = line;
+    if (status) status.textContent = line;
+  }
 }
 
-function runShot(name) {
-  const scene = stageShot(name, world);
-  void scene;
-  // Paint once synchronously: a headless screenshot can fire before the first
-  // requestAnimationFrame, so the frame must already be on the canvas at load.
-  renderer.draw(world.state);
-  let painted = 0;
-  function paint() {
-    renderer.draw(world.state);
-    painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
-  }
-  requestAnimationFrame(paint);
-}
-
-function runGame() {
-  const input = createInput(canvas, world);
-  let accumulator = 0;
-  let last = performance.now();
-
-  // Screen readers (and anyone watching the page's text) hear the screen changes.
-  function announce(message) {
-    status.textContent = message;
-  }
-
-  function frame(now) {
-    requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
-    last = now;
-
-    const actions = input.takeActions();
-    if (actions & ACTION_CONFIRM) {
-      audio.unlock();
-      const state = world.state;
-      if (state.screen === 'title') {
-        world.beginGame();
-        announce('Playing. Talk to Bram, and light the lamp.');
-      } else if (state.screen === 'win') {
-        world.reset();
-        announce('The Last Light of Gullrock. Click to begin.');
-      } else if (state.dialogue.length > 0) {
-        world.advanceDialogue();
-        playSound('click');
-      }
-    }
-
-    for (const click of input.takeClicks()) {
-      audio.unlock();
-      const state = world.state;
-      if (state.screen === 'title') {
-        world.beginGame();
-        announce('Playing. Talk to Bram, and light the lamp.');
-      } else if (state.screen === 'win') {
-        world.reset();
-        announce('The Last Light of Gullrock. Click to begin.');
-      } else {
-        playSound(world.clickAt(click.x, click.y));
-      }
-    }
-
-    while (accumulator >= STEP) {
-      const sound = world.step(STEP);
-      playSound(sound);
-      accumulator -= STEP;
-    }
-
-    renderer.draw(world.state);
-  }
-
-  // Leaving the tab pauses nothing (a point-and-click waits for you), but the loop keeps
-  // its own time honest by dropping a long stall rather than replaying it.
-  announce('The Last Light of Gullrock. Click to begin.');
-  // Paint once synchronously so the title is on the canvas before the first frame.
-  renderer.draw(world.state);
+let last = performance.now();
+// Paint one frame at once, so the game is visible the moment the page
+// loads (and so a screenshot taken right after load always has a frame).
+render(ctx, world);
+announce();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  tick(world, dt);
+  render(ctx, world);
+  announce();
   requestAnimationFrame(frame);
 }
-
-if (shot) runShot(shot);
-else runGame();
+requestAnimationFrame(frame);
